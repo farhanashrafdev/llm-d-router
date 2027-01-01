@@ -232,12 +232,26 @@ func (p *OpenAIParser) ParseRequest(ctx context.Context, body []byte, headers ma
 	extractedBody.TruncatePromptTokens = bodyMap[reqcommon.FieldTruncatePromptTokens] != nil ||
 		(apiType == responsesAPI && hasResponsesTruncation(bodyMap))
 	extractedBody.MaxOutputTokens = maxOutputTokensForAPI(apiType, bodyMap)
-	if apiType == chatCompletionsAPI {
+	choices := 1
+	if apiType == chatCompletionsAPI || apiType == completionsAPI {
 		if raw := bodyMap[reqcommon.FieldN]; raw != nil {
 			if n, err := reqcommon.NonNegativeInt(raw); err == nil && n > 1 {
-				extractedBody.OutputChoiceCount = n
+				choices = n
 			}
 		}
+	}
+	if apiType == chatCompletionsAPI {
+		if choices > 1 {
+			extractedBody.OutputChoiceCount = choices
+		}
+		extractedBody.SequenceCount = choices
+	}
+	if apiType == completionsAPI && extractedBody.Completions != nil {
+		prompts := max(len(extractedBody.Completions.Prompt.Strings), len(extractedBody.Completions.Prompt.TokenIDs), 1)
+		extractedBody.SequenceCount = choices * prompts
+	}
+	if extractedBody.SequenceCount == 1 {
+		extractedBody.SequenceCount = 0
 	}
 	stream, err := isStreamingRequest(apiType, bodyMap)
 	if err != nil {

@@ -189,9 +189,12 @@ func (pl *PredictedLatency) ResponseBody(ctx context.Context, request *fwksched.
 				// Without it, the count of stream data events is a closer
 				// approximation than the chunks.
 				decodeSteps := predictedLatencyCtx.generatedTokenCount - 1
+				// Usage counts the tokens of every parallel sequence (n > 1 or a
+				// prompt list), which decode together, so divide by the sequence count.
+				perSeqTokens := request.Body.TokensPerSequence(response.Usage.CompletionTokens)
 				switch {
-				case response.TerminationCause == fwkrh.TerminationCauseNatural && response.Usage.CompletionTokens > 1:
-					decodeSteps = response.Usage.CompletionTokens - 1
+				case response.TerminationCause == fwkrh.TerminationCauseNatural && perSeqTokens > 1:
+					decodeSteps = perSeqTokens - 1
 				case response.StreamedEvents > 1:
 					decodeSteps = response.StreamedEvents - 1
 				}

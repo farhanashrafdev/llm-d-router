@@ -53,6 +53,7 @@ type reqSpec struct {
 	priority   int
 	prompt     int
 	completion int
+	sequences  int
 	ttft       time.Duration
 	decode     time.Duration
 	streaming  bool
@@ -69,6 +70,7 @@ func run(p *Plugin, id string, s reqSpec) {
 		Headers:          map[string]string{},
 		Objectives:       fwksched.RequestObjectives{Priority: s.priority},
 		SchedulingResult: s.scheduling,
+		Body:             &fwkrequest.InferenceRequestBody{SequenceCount: s.sequences},
 	}
 	status := s.status
 	if status == "" {
@@ -369,6 +371,22 @@ func TestLatencyObservations(t *testing.T) {
 		assert.InDelta(t, 0.25, s1-s0, 1e-9)
 		assert.Equal(t, m0+1, m1)
 		assert.InDelta(t, 0.02, u1-u0, 1e-9)
+	})
+
+	t.Run("parallel sequences divide the completion tokens", func(t *testing.T) {
+		m0, u0 := histogram(t, latencyTPOT, "78", pathLocal)
+		// n=4 sequences, 404 tokens in total: 101 per sequence, so TPOT = 2s / 100 = 20ms, not 2s / 403.
+		run(p, "obs-n4", reqSpec{priority: 78, prompt: 100, completion: 404, sequences: 4, ttft: 250 * time.Millisecond, decode: 2 * time.Second, streaming: true})
+		m1, u1 := histogram(t, latencyTPOT, "78", pathLocal)
+		assert.Equal(t, m0+1, m1)
+		assert.InDelta(t, 0.02, u1-u0, 1e-9)
+	})
+
+	t.Run("fewer than two tokens per sequence records no TPOT", func(t *testing.T) {
+		m0, _ := histogram(t, latencyTPOT, "79", pathLocal)
+		run(p, "obs-n4-short", reqSpec{priority: 79, prompt: 100, completion: 4, sequences: 4, ttft: 250 * time.Millisecond, decode: 2 * time.Second, streaming: true})
+		m1, _ := histogram(t, latencyTPOT, "79", pathLocal)
+		assert.Equal(t, m0, m1)
 	})
 
 	t.Run("non-streaming request records TTFT only", func(t *testing.T) {

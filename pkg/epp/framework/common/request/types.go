@@ -164,6 +164,13 @@ type InferenceRequestBody struct {
 	// means a single completion. MaxOutputTokens applies to each choice.
 	OutputChoiceCount int `json:"-"`
 
+	// SequenceCount is the number of output sequences the request generates in
+	// parallel: n for a chat completion, and n times the number of prompts for
+	// a /v1/completions prompt list. Zero means a single sequence. Latency
+	// consumers use it to turn the completion tokens of all sequences into a
+	// per-sequence count; see Sequences.
+	SequenceCount int `json:"-"`
+
 	// Model is the incoming client-facing model name extracted by the parser, empty
 	// if absent. Not round-tripped; the forwarded model lives in Payload.
 	Model string `json:"-"`
@@ -225,8 +232,26 @@ func (b *InferenceRequestBody) ResponsePhaseView() *InferenceRequestBody {
 		Stream:            b.Stream,
 		MaxOutputTokens:   b.MaxOutputTokens,
 		OutputChoiceCount: b.OutputChoiceCount,
+		SequenceCount:     b.SequenceCount,
 		Model:             b.Model,
 	}
+}
+
+// Sequences returns the number of output sequences the request generates in
+// parallel, at least 1. It is safe to call on a nil body.
+func (b *InferenceRequestBody) Sequences() int {
+	if b == nil || b.SequenceCount < 1 {
+		return 1
+	}
+	return b.SequenceCount
+}
+
+// TokensPerSequence divides the completion tokens of all sequences by the
+// sequence count, rounding down. Sequences run in parallel, so a per-token
+// latency divides the elapsed time by this per-sequence count. It is safe to
+// call on a nil body.
+func (b *InferenceRequestBody) TokensPerSequence(completionTokens int) int {
+	return completionTokens / b.Sequences()
 }
 
 // BytesPerToken is the average number of request bytes per prompt token, used

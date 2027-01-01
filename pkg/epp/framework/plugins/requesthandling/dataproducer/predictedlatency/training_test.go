@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	reqcommon "github.com/llm-d/llm-d-router/pkg/common/request"
+	fwkrequest "github.com/llm-d/llm-d-router/pkg/epp/framework/common/request"
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
 	fwkrh "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/requesthandling"
 	fwksched "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/scheduling"
@@ -674,6 +675,13 @@ func labelsForFamily(t *testing.T, families []*dto.MetricFamily, name string) ma
 // entry the response produces.
 func endOfStreamTPOT(t *testing.T, response *fwkrh.Response, chunksSoFar int, received, lastToken time.Time) float64 {
 	t.Helper()
+	return endOfStreamTPOTSequences(t, response, chunksSoFar, received, lastToken, 0)
+}
+
+// endOfStreamTPOTSequences is endOfStreamTPOT for a request that generates
+// sequences output sequences in parallel.
+func endOfStreamTPOTSequences(t *testing.T, response *fwkrh.Response, chunksSoFar int, received, lastToken time.Time, sequences int) float64 {
+	t.Helper()
 	router := createTestRouter()
 	router.config.StreamingMode = true
 	mp := &mockPredictor{}
@@ -681,6 +689,10 @@ func endOfStreamTPOT(t *testing.T, response *fwkrh.Response, chunksSoFar int, re
 
 	endpoint := createTestEndpoint("decode-pod", 0.5, 1, 1)
 	request := createTestInferenceRequest("tpot-denominator", 100, 50)
+	if request.Body == nil {
+		request.Body = &fwkrequest.InferenceRequestBody{}
+	}
+	request.Body.SequenceCount = sequences
 
 	plCtx := newPredictedLatencyContext(request)
 	plCtx.targetMetadata = endpoint.GetMetadata()
@@ -762,5 +774,20 @@ func TestResponseBody_TPOTFallsBackToStreamedEventsWithoutUsage(t *testing.T) {
 		// 900ms of decode over the 6 events after the first; the 3 chunks would give 300ms.
 		got := endOfStreamTPOT(t, response, 3, received, time.Time{})
 		assert.InDelta(t, 900.0/6, got, 1e-9)
+	})
+}
+
+// A request with n > 1 or a prompt list reports the tokens of every sequence in
+// Usage. The sequences decode in parallel, so the decode time is divided over
+// the tokens of one sequence.
+func TestResponseBody_TPOTDividesByTokensPerSequence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		received := time.Now().Add(-1000 * time.Millisecond)
+		response := &fwkrh.Response{EndOfStream: true, TerminationCause: fwkrh.TerminationCauseNatural}
+		response.Usage.CompletionTokens = 36
+
+		// 4 sequences of 9 tokens: 900ms of decode over the 8 tokens after the first, not 35.
+		got := endOfStreamTPOTSequences(t, response, 3, received, time.Time{}, 4)
+		assert.InDelta(t, 900.0/8, got, 1e-9)
 	})
 }

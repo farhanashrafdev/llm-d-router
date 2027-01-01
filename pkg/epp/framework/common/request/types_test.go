@@ -1206,3 +1206,26 @@ func TestNonEmptyJSON_UnmarshalJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestInferenceRequestBody_TokensPerSequence(t *testing.T) {
+	var nilBody *InferenceRequestBody
+	for _, tt := range []struct {
+		name   string
+		body   *InferenceRequestBody
+		tokens int
+		want   int
+	}{
+		{name: "nil body", body: nilBody, tokens: 10, want: 10},
+		{name: "unset", body: &InferenceRequestBody{}, tokens: 10, want: 10},
+		{name: "one", body: &InferenceRequestBody{SequenceCount: 1}, tokens: 10, want: 10},
+		{name: "four", body: &InferenceRequestBody{SequenceCount: 4}, tokens: 404, want: 101},
+		{name: "rounds down", body: &InferenceRequestBody{SequenceCount: 4}, tokens: 7, want: 1},
+		{name: "negative count", body: &InferenceRequestBody{SequenceCount: -2}, tokens: 10, want: 10},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.body.TokensPerSequence(tt.tokens); got != tt.want {
+				t.Errorf("TokensPerSequence(%d) = %d, want %d", tt.tokens, got, tt.want)
+			}
+		})
+	}
+}

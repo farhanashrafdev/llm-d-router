@@ -401,6 +401,7 @@ func TestOpenAIParser_ParseRequest(t *testing.T) {
 					"model":  "test",
 					"prompt": []any{"prompt1", "prompt2"},
 				},
+				SequenceCount: 2,
 			},
 		},
 		{
@@ -2080,6 +2081,40 @@ func TestOpenAIParser_OutputChoiceCount(t *testing.T) {
 			}
 			if got.Body.OutputChoiceCount != tt.want {
 				t.Errorf("OutputChoiceCount = %d, want %d", got.Body.OutputChoiceCount, tt.want)
+			}
+		})
+	}
+}
+
+func TestOpenAIParser_SequenceCount(t *testing.T) {
+	parser := NewOpenAIParser()
+	chat := `"messages":[{"role":"user","content":"hi"}]`
+	for _, tt := range []struct {
+		name string
+		path string
+		body string
+		want int
+	}{
+		{name: "chat omitted", path: reqcommon.PathChatCompletions, body: `{"model":"m",` + chat + `}`, want: 1},
+		{name: "chat n", path: reqcommon.PathChatCompletions, body: `{"model":"m",` + chat + `,"n":3}`, want: 3},
+		{name: "completions single", path: reqcommon.PathCompletions, body: `{"model":"m","prompt":"hi"}`, want: 1},
+		{name: "completions n", path: reqcommon.PathCompletions, body: `{"model":"m","prompt":"hi","n":4}`, want: 4},
+		{name: "completions prompt list", path: reqcommon.PathCompletions, body: `{"model":"m","prompt":["a","b","c"]}`, want: 3},
+		{name: "completions prompt list and n", path: reqcommon.PathCompletions, body: `{"model":"m","prompt":["a","b"],"n":3}`, want: 6},
+		{name: "completions flat token IDs", path: reqcommon.PathCompletions, body: `{"model":"m","prompt":[1,2,3],"n":2}`, want: 2},
+		{name: "completions token ID lists", path: reqcommon.PathCompletions, body: `{"model":"m","prompt":[[1,2],[3]]}`, want: 2},
+		{name: "completions invalid n", path: reqcommon.PathCompletions, body: `{"model":"m","prompt":["a","b"],"n":0}`, want: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parser.ParseRequest(t.Context(), []byte(tt.body), map[string]string{":path": tt.path})
+			if err != nil {
+				t.Fatalf("ParseRequest() error = %v", err)
+			}
+			if n := got.Body.Sequences(); n != tt.want {
+				t.Errorf("Sequences() = %d, want %d", n, tt.want)
+			}
+			if n := got.Body.ResponsePhaseView().Sequences(); n != tt.want {
+				t.Errorf("ResponsePhaseView().Sequences() = %d, want %d", n, tt.want)
 			}
 		})
 	}

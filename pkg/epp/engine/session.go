@@ -531,6 +531,18 @@ func (s *Session) recordRequestProcessing() {
 	}
 }
 
+// completionTokensPerSequence is the completion token count of one output
+// sequence. A request with n > 1 or a prompt list returns the tokens of all
+// its sequences in Usage, which would otherwise divide the latency of the
+// parallel sequences by too many tokens.
+func (s *Session) completionTokensPerSequence() int {
+	var body *fwkrequest.InferenceRequestBody
+	if s.SchedulingRequest != nil {
+		body = s.SchedulingRequest.Body
+	}
+	return body.TokensPerSequence(s.Usage.CompletionTokens)
+}
+
 func (s *Session) releaseRequestBody() {
 	if s.Request != nil {
 		s.Request.RawBody = nil
@@ -1600,11 +1612,11 @@ func (s *Session) handleResponseBodyAt(ctx context.Context, responseBytes []byte
 		if s.Usage.PromptTokenDetails != nil {
 			metrics.RecordPromptCachedTokens(s.IncomingModelName, s.TargetModelName, s.apiSurface, fairnessID, priority, s.Usage.PromptTokenDetails.CachedTokens)
 		}
-		metrics.RecordNormalizedTimePerOutputToken(ctx, s.IncomingModelName, s.TargetModelName, s.apiSurface, fairnessID, priority, s.RequestReceivedTimestamp, s.ResponseCompleteTimestamp, s.Usage.CompletionTokens)
+		metrics.RecordNormalizedTimePerOutputToken(ctx, s.IncomingModelName, s.TargetModelName, s.apiSurface, fairnessID, priority, s.RequestReceivedTimestamp, s.ResponseCompleteTimestamp, s.completionTokensPerSequence())
 		metrics.RecordRequestLatencies(ctx, s.IncomingModelName, s.TargetModelName, s.apiSurface, fairnessID, priority, s.RequestReceivedTimestamp, s.ResponseCompleteTimestamp)
 		metrics.RecordResponseSizes(s.IncomingModelName, s.TargetModelName, s.apiSurface, fairnessID, priority, s.ResponseSize)
 		ttftRecorded := metrics.RecordRequestTTFT(ctx, s.IncomingModelName, s.TargetModelName, s.apiSurface, fairnessID, priority, s.ModelServerStreaming, s.RequestReceivedTimestamp, s.FirstTokenTimestamp)
-		metrics.RecordRequestTPOT(ctx, s.IncomingModelName, s.TargetModelName, s.apiSurface, fairnessID, priority, s.ModelServerStreaming, s.RequestReceivedTimestamp, s.FirstTokenTimestamp, s.ResponseCompleteTimestamp, s.Usage.CompletionTokens)
+		metrics.RecordRequestTPOT(ctx, s.IncomingModelName, s.TargetModelName, s.apiSurface, fairnessID, priority, s.ModelServerStreaming, s.RequestReceivedTimestamp, s.FirstTokenTimestamp, s.ResponseCompleteTimestamp, s.completionTokensPerSequence())
 		recordUsageOnSpan(trace.SpanFromContext(ctx), s, ttftRecorded)
 	}
 	// Plugins treat their first body call as the first response byte, so a chunk

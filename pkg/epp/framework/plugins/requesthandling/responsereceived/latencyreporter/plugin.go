@@ -212,7 +212,7 @@ func (p *Plugin) ResponseBody(_ context.Context, request *scheduling.InferenceRe
 	if !response.FirstTokenTimestamp.IsZero() && !response.ReceivedTimestamp.IsZero() && response.FirstTokenTimestamp.After(response.ReceivedTimestamp) {
 		latencyTTFT.WithLabelValues(prio, bucket, path, streaming).Observe(response.FirstTokenTimestamp.Sub(response.ReceivedTimestamp).Seconds())
 	}
-	if tpot, ok := meanTPOT(response); ok {
+	if tpot, ok := meanTPOT(request, response); ok {
 		latencyTPOT.WithLabelValues(prio, path).Observe(tpot)
 	}
 }
@@ -237,8 +237,11 @@ func outcome(status string, cause requesthandling.TerminationCause) string {
 
 // meanTPOT is the per-request mean gap between output tokens, in seconds. It needs a streamed
 // response with at least two output tokens and strictly increasing timestamps.
-func meanTPOT(response *requesthandling.Response) (float64, bool) {
+func meanTPOT(request *scheduling.InferenceRequest, response *requesthandling.Response) (float64, bool) {
 	n := response.Usage.CompletionTokens
+	if request != nil {
+		n = request.Body.TokensPerSequence(n)
+	}
 	if !response.Streaming || n < 2 || response.ReceivedTimestamp.IsZero() || response.FirstTokenTimestamp.IsZero() || response.CompleteTimestamp.IsZero() || !response.FirstTokenTimestamp.After(response.ReceivedTimestamp) || !response.CompleteTimestamp.After(response.FirstTokenTimestamp) {
 		return 0, false
 	}
